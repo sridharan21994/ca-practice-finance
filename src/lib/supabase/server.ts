@@ -60,7 +60,7 @@ export async function requireAdmin(): Promise<Session> {
 }
 
 /** Throws with the database message so server actions surface real errors. */
-export function must<T>(res: { data: T; error: { message: string } | null }): T {
+export function must<T>(res: { data: T; error: { message: string } | null }): NonNullable<T> {
   if (res.error) throw new Error(res.error.message);
-  return res.data;
+  return (res.data ?? ([] as unknown)) as NonNullable<T>;
 }
