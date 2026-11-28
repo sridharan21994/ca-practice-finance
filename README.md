@@ -90,9 +90,17 @@ tests/                 unit tests and the database flow test
 - Automatic matching uses only exact saved identities. Suggestions are always confirmed by a person.
 - Only the last 4 digits of bank account numbers are stored. Original statements are kept in a private storage bucket.
 
+## Also included
+
+- Excel client import with a downloadable template, and Excel exports of clients, the GST invoice register (with GSTR-1 B2B and B2C sheets), receipts, dues, bank transactions, cash flow, and a full backup of every table (from Settings).
+- One-off invoices from the client page; dated fee changes, so a new fee applies from a chosen month; payment receipt PDFs; emailing invoices (optional); and bulk WhatsApp reminders.
+- Undoing a statement import, downloading original statements, and a forgot-password flow.
+- Categories and vendors, an audit log viewer, staff assignment ("Only clients I handle"), a profit and loss report, and a menu that works on phones.
+
 ## Known limits
 
 - `.xls` (Excel 97) files are not read. Save them as `.xlsx` or `.csv`.
-- Scanned PDF statements have no text layer and cannot be read. Use the bank's Excel or CSV download instead.
-- The generic PDF reader has been tested on synthetic layouts. Try a real Canara statement early, and fall back to Excel/CSV or the AI option if it fails.
+- Scanned PDF statements are read only when `ANTHROPIC_API_KEY` is set, and their rows must still reconcile with the running balance.
+- The generic PDF reader has been tested on synthetic layouts. Try real ICICI and Canara statements early.
+- Receipt numbers are unique (for example RCPT/26-27/00042) but not a gap-free sequence.
 - The app serves one firm.
