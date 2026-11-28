@@ -28,7 +28,7 @@ Billing, collections, bank reconciliation, expenses and cash flow for a small Ch
    npx supabase db push
    ```
    The migrations create the tables, row-level security, functions, default categories, and the private storage buckets `statements` and `branding`.
-3. Under **Authentication → URL configuration**, set the Site URL to your deployed address. Decide whether new sign-ups must confirm their email under **Authentication → Providers → Email**.
+3. Under **Authentication → URL configuration**, set the Site URL to your deployed address and add `https://<your-app>/auth/callback` to Redirect URLs (needed for password reset links). Decide whether new sign-ups must confirm their email under **Authentication → Providers → Email**.
 
 ### 2. Run locally
 
@@ -40,7 +40,7 @@ npm run dev
 
 ### 3. Deploy
 
-Import the repository into [Vercel](https://vercel.com). Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and optionally `ANTHROPIC_API_KEY` for PDF statements with unfamiliar layouts. Then deploy.
+Import the repository into [Vercel](https://vercel.com). Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`, optionally `ANTHROPIC_API_KEY` for PDF statements with unfamiliar layouts or scans, and optionally `RESEND_API_KEY` + `MAIL_FROM` to email invoices. Then deploy.
 
 ### 4. First use
 

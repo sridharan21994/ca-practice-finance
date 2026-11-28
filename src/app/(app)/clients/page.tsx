@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { requireSession } from '@/lib/supabase/server';
-import { Badge, Card, FilterBar, Money, PageHeader, Table, input, td, tdNum } from '@/components/ui';
+import { Badge, Card, FilterBar, LinkButton, Money, PageHeader, Table, input, td, tdNum } from '@/components/ui';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { ClientFields, EngagementFields } from './ClientFields';
 import { createClient } from './actions';
@@ -8,12 +8,16 @@ import type { ClientBalance, Engagement } from '@/lib/types';
 import { cycleMonths } from '@/lib/domain/billing';
 import { round2 } from '@/lib/domain/money';
 
-export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
-  const { q = '', status = 'active' } = await searchParams;
+export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; mine?: string }> }) {
+  const { q = '', status = 'active', mine = '' } = await searchParams;
   const s = await requireSession();
   let query = s.db.from('client_balances').select('*').order('name');
   if (status !== 'all') query = query.eq('status', status);
   if (q) query = query.or(`name.ilike.%${q.replace(/[%,()]/g, '')}%,code.ilike.%${q.replace(/[%,()]/g, '')}%`);
+  if (mine) {
+    const { data: ids } = await s.db.from('clients').select('id').eq('assigned_to', s.userId);
+    query = query.in('client_id', (ids ?? []).map((x) => x.id).concat(-1));
+  }
   const [{ data: clients }, { data: engs }] = await Promise.all([
     query,
     s.db.from('engagements').select('client_id, frequency, fee_per_cycle, active').eq('active', true),
@@ -29,6 +33,10 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <PageHeader
+        actions={<>
+          <LinkButton href="/api/export/clients">Export to Excel</LinkButton>
+          {s.role === 'admin' && <LinkButton href="/clients/import">Import from Excel</LinkButton>}
+        </>}
         title="Clients"
         subtitle={<>{rows.length} clients · recurring fees <Money value={totalMonthly} /> a month (<Money value={totalMonthly * 12} /> a year)</>}
       />
@@ -37,6 +45,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
         <select name="status" defaultValue={status} className={input}>
           <option value="active">Active</option><option value="inactive">Inactive</option><option value="all">All</option>
         </select>
+        <label className="flex items-center gap-1 pb-1.5 text-sm"><input type="checkbox" name="mine" value="1" defaultChecked={!!mine} /> Only clients I handle</label>
       </FilterBar>
       <Card>
         <Table head={['Code', 'Client', 'Recurring / month', 'Billed', 'Received', 'TDS', 'Advance', 'Outstanding']} empty="No clients match">

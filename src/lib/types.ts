@@ -4,7 +4,7 @@ export interface Client {
   id: number; code: string; name: string; address: string | null; phone: string | null; email: string | null;
   gstin: string | null; pan: string | null; tan: string | null; state_code: string | null; state_name: string | null;
   tds_applicable: boolean; status: 'active' | 'inactive'; opening_outstanding: number; opening_advance: number;
-  opening_as_of: string | null; opening_locked: boolean; notes: string | null;
+  opening_as_of: string | null; opening_locked: boolean; notes: string | null; assigned_to: string | null;
 }
 
 export interface ClientBalance {

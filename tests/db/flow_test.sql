@@ -130,4 +130,34 @@ do $$ begin
   assert (select outstanding from client_balances where client_id = (select id from clients where name like 'C MART%')) = 0, 'staff cash receipt applied';
   assert (select count(*) from audit_log) > 10, 'audit log written';
 end $$;
+
+-- Undo a statement import (admin).
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into statement_imports (bank_account_id, file_name, parser, row_count, new_rows)
+  values ((select id from bank_accounts limit 1), 'stmt.csv', 'spreadsheet', 2, 2);
+insert into bank_transactions (bank_account_id, import_id, txn_date, narration, amount, dedupe_key)
+  values ((select id from bank_accounts limit 1), (select max(id) from statement_imports), '2026-12-15', 'UPI X', 500, 'u1'),
+         ((select id from bank_accounts limit 1), (select max(id) from statement_imports), '2026-12-16', 'UPI Y', 700, 'u2');
+select record_bank_receipt((select id from bank_transactions where dedupe_key = 'u1'), (select id from clients where name like 'C MART%'), 'manual');
+do $$ begin
+  begin
+    perform delete_statement_import((select max(id) from statement_imports));
+    assert false, 'reconciled rows must block undo';
+  exception when raise_exception then null; end;
+end $$;
+select delete_statement_import((select max(id) from statement_imports), true);
+do $$ begin
+  assert (select count(*) from bank_transactions where dedupe_key in ('u1', 'u2')) = 0, 'import rows removed';
+  assert (select count(*) from receipts where reference is null and amount = 500 and method = 'bank') = 0, 'its receipt removed';
+end $$;
+
+-- Built-in categories are protected.
+do $$ begin
+  begin
+    update categories set name = 'Fees' where name = 'Client fees';
+    assert false, 'Client fees must be protected';
+  exception when raise_exception then null; end;
+end $$;
+reset role;
 select 'ALL DATABASE TESTS PASSED' as result;

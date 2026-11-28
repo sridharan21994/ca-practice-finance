@@ -160,3 +160,26 @@ export function forecast(opts: {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- profit and loss
+
+export interface PnlMonth { month: string; income: number; staff: number; office: number; profit: number }
+
+/**
+ * Accrual view: fees billed (taxable value, excluding GST) against salaries and office
+ * expenses paid in the month. Taxes, capital purchases, loans and drawings are excluded;
+ * depreciation is not computed.
+ */
+export function profitAndLoss(
+  months: string[],
+  invoices: { date: string; taxable: number }[],
+  spends: { date: string; amount: number; group: CashFlowGroup | null }[],
+): PnlMonth[] {
+  return months.map((month) => {
+    const income = round2(invoices.filter((i) => toMonth(i.date) === month).reduce((a, i) => a + i.taxable, 0));
+    const inMonth = spends.filter((x) => toMonth(x.date) === month);
+    const staff = round2(inMonth.filter((x) => x.group === 'staff_costs').reduce((a, x) => a + x.amount, 0));
+    const office = round2(inMonth.filter((x) => x.group === 'operating_payments').reduce((a, x) => a + x.amount, 0));
+    return { month, income, staff, office, profit: round2(income - staff - office) };
+  });
+}

@@ -1,5 +1,5 @@
 import { requireAdmin } from '@/lib/supabase/server';
-import { Card, Field, FilterBar, Money, Notice, PageHeader, input } from '@/components/ui';
+import { Card, Field, FilterBar, LinkButton, Money, Notice, PageHeader, input } from '@/components/ui';
 import { loadLedger } from '@/lib/server/ledger';
 import { buildCashFlow, GROUP_LABEL, type CashFlowGroup } from '@/lib/domain/reports';
 import { addMonths, firstOfMonth, lastDayOfMonth, monthIndex, monthLabel, todayIST } from '@/lib/domain/dates';
@@ -30,7 +30,7 @@ export default async function CashFlowPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Monthly cash flow" subtitle="Built from reconciled bank transactions plus cash receipts and cash expenses. Cash surplus is not the same as profit: dues, accruals, depreciation and loan principal are treated separately." />
+      <PageHeader actions={<LinkButton href={`/api/export/cashflow?from=${from}&to=${to}`}>Export to Excel</LinkButton>} title="Monthly cash flow" subtitle="Built from reconciled bank transactions plus cash receipts and cash expenses. Cash surplus is not the same as profit: dues, accruals, depreciation and loan principal are treated separately." />
       {unclassified && <Notice tone="amber">Some bank transactions are not reconciled yet; they appear under “Not yet classified”.</Notice>}
       <FilterBar>
         <Field label="From"><input type="month" name="from" defaultValue={from} className={input} /></Field>

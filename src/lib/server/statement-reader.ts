@@ -18,7 +18,14 @@ export async function readStatement(file: File, password?: string): Promise<Pars
 
   const pages = await readPdfItems(file, password);
   if (!pages.some((p) => p.length)) {
-    throw new Error('This PDF has no text layer (it is probably a scan). Download the statement as Excel or CSV instead.');
+    if (process.env.ANTHROPIC_API_KEY && !password) {
+      // Scanned statement: let the model read the page images, then insist on the balance check.
+      const b64 = Buffer.from(await file.arrayBuffer()).toString('base64');
+      return aiExtract([{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64 } }]);
+    }
+    throw new Error(password
+      ? 'This PDF has no text layer (it is a scan) and is password-protected. Save an unprotected copy, or download Excel/CSV.'
+      : 'This PDF has no text layer (it is probably a scan). Download the statement as Excel or CSV, or add an Anthropic API key so scans can be read.');
   }
   const errors: string[] = [];
   for (const parse of [parseIciciPdf, parseGenericPdf]) {
@@ -31,7 +38,7 @@ export async function readStatement(file: File, password?: string): Promise<Pars
   }
   if (process.env.ANTHROPIC_API_KEY) {
     try {
-      return await aiExtract(pages);
+      return await aiExtractText(pages);
     } catch (e) {
       errors.push((e as Error).message);
     }
@@ -48,10 +55,21 @@ function pageText(items: PdfItem[]): string {
   return lines.map((l) => l.parts.sort((a, b) => a.x - b.x).map((p) => p.str.trim()).join('  ')).join('\n');
 }
 
-async function aiExtract(pages: PdfItem[][]): Promise<ParseResult> {
-  const txns: ParsedTxn[] = [];
+const PROMPT = 'Extract every transaction row from this Indian bank statement. Reply with only a JSON array, oldest first, of objects {"date":"YYYY-MM-DD","narration":string,"debit":number|null,"credit":number|null,"balance":number|null,"reference":string|null}. Join narration lines that wrap. Skip opening/closing balance lines and totals. Dates are day-first.';
+
+type Content = { type: 'text'; text: string } | { type: 'document'; source: { type: 'base64'; media_type: 'application/pdf'; data: string } };
+
+async function aiExtractText(pages: PdfItem[][]): Promise<ParseResult> {
+  const chunks: Content[][] = [];
   for (let i = 0; i < pages.length; i += 5) {
-    const text = pages.slice(i, i + 5).map(pageText).join('\n\n--- page ---\n\n');
+    chunks.push([{ type: 'text', text: pages.slice(i, i + 5).map(pageText).join('\n\n--- page ---\n\n') }]);
+  }
+  return aiExtract(...chunks);
+}
+
+async function aiExtract(...chunks: Content[][]): Promise<ParseResult> {
+  const txns: ParsedTxn[] = [];
+  for (const chunk of chunks) {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -62,10 +80,7 @@ async function aiExtract(pages: PdfItem[][]): Promise<ParseResult> {
       body: JSON.stringify({
         model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
         max_tokens: 16000,
-        messages: [{
-          role: 'user',
-          content: `Extract every transaction row from this Indian bank statement text. Reply with only a JSON array, oldest first, of objects {"date":"YYYY-MM-DD","narration":string,"debit":number|null,"credit":number|null,"balance":number|null,"reference":string|null}. Join narration lines that wrap. Skip opening/closing balance lines and totals. Dates are day-first.\n\n${text}`,
-        }],
+        messages: [{ role: 'user', content: [...chunk, { type: 'text', text: PROMPT }] }],
       }),
     });
     if (!res.ok) throw new Error(`AI extraction failed (${res.status})`);

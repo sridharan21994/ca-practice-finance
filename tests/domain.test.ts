@@ -271,3 +271,45 @@ describe('PracticeFlow import', () => {
     expect(() => planPracticeFlowImport({ foo: 1 })).toThrow(/Not a PracticeFlow backup/);
   });
 });
+
+describe('fee history', () => {
+  it('uses the fee in force for each period', async () => {
+    const { feeFor, billingRows } = await import('@/lib/domain/billing');
+    const e = { id: 1, client_id: 1, service: 'Acc', sac: null, frequency: 'quarterly' as const, fee_per_cycle: 4500, start_month: '2026-04-01', end_month: null, active: true };
+    const changes = [{ engagement_id: 1, effective_month: '2026-04-01', fee: 3000 }, { engagement_id: 1, effective_month: '2027-01-01', fee: 4500 }];
+    expect(feeFor(e, '2026-10', changes)).toBe(3000);
+    expect(feeFor(e, '2027-01', changes)).toBe(4500);
+    expect(feeFor(e, '2026-10')).toBe(4500);
+    expect(billingRows([e], [], '2026-11', changes)[0].amount).toBe(3000);
+  });
+});
+
+describe('client import', () => {
+  it('validates template rows and skips existing names', async () => {
+    const { parseClientImport } = await import('@/lib/domain/client-import');
+    const rows = parseClientImport([
+      ['Client Name', 'Phone', 'GSTIN', 'TDS Applicable', 'Service', 'Billing', 'Fee per Cycle', 'First Billing Month'],
+      ['New Traders', '9999999999', '', 'Yes', 'Accounting', 'Quarterly', '3,000', '2026-10'],
+      ['SUDEER', '', '', '', '', '', '', ''],
+      ['Bad Billing', '', '', '', 'Audit', 'Weekly', '100', '2026-10'],
+      ['Yearly Co', '', '', 'no', 'Tax audit', 'Annual', '25000', 'Apr 2026'],
+      ['', '', '', '', '', '', '', ''],
+    ], ['Sudeer']);
+    expect(rows.map((r) => r.error)).toEqual([null, 'Already exists — skipped', 'Billing must be Monthly, Quarterly, Yearly or One-time', null]);
+    expect(rows[0]).toMatchObject({ tds_applicable: true, service: { frequency: 'quarterly', fee_per_cycle: 3000, start_month: '2026-10-01' } });
+    expect(rows[3].service).toMatchObject({ frequency: 'yearly', start_month: '2026-04-01' });
+  });
+});
+
+describe('profit and loss', () => {
+  it('nets billed fees against staff and office costs only', async () => {
+    const { profitAndLoss } = await import('@/lib/domain/reports');
+    const p = profitAndLoss(['2026-10'], [{ date: '2026-10-05', taxable: 100000 }], [
+      { date: '2026-10-07', amount: 47000, group: 'staff_costs' },
+      { date: '2026-10-08', amount: 8000, group: 'operating_payments' },
+      { date: '2026-10-09', amount: 18000, group: 'taxes' },
+      { date: '2026-10-10', amount: 50000, group: 'capital' },
+    ]);
+    expect(p[0]).toMatchObject({ income: 100000, staff: 47000, office: 8000, profit: 45000 });
+  });
+});

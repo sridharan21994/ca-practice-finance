@@ -13,7 +13,7 @@ const view = (over: Partial<InvoiceView['invoice']> = {}): InvoiceView => ({
   client: {
     id: 1, code: 'CL-0001', name: 'Sample Traders', address: '1 Main Road, Kadapa', phone: '9999999999', email: null, gstin: '37AAAAA0000A1Z5',
     pan: null, tan: null, state_code: '37', state_name: 'Andhra Pradesh', tds_applicable: false, status: 'active', opening_outstanding: 0,
-    opening_advance: 0, opening_as_of: null, opening_locked: false, notes: null,
+    opening_advance: 0, opening_as_of: null, opening_locked: false, notes: null, assigned_to: null,
   },
   firm: {
     firm_name: 'Sample & Co, Chartered Accountants', address: '10 Sample Street, Kadapa', phone: '0000000000', email: 'office@example.com',

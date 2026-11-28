@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import { requireAdmin } from '@/lib/supabase/server';
-import { Card, Field, PageHeader, Table, input, td, tdNum } from '@/components/ui';
+import { Card, Field, LinkButton, PageHeader, Table, input, td, tdNum } from '@/components/ui';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { saveSettings, setSeries, uploadSignature } from './actions';
 import type { FirmSettings } from '@/lib/types';
@@ -19,7 +19,8 @@ export default async function SettingsPage() {
   );
   return (
     <>
-      <PageHeader title="Settings" subtitle="These details print on every invoice. Changes apply to invoices shown or downloaded from now on." />
+      <PageHeader title="Settings" subtitle="These details print on every invoice. Changes apply to invoices shown or downloaded from now on."
+        actions={<LinkButton href="/api/export/backup">Download full backup (Excel)</LinkButton>} />
       <ActionForm action={saveSettings}>
         <Card title="Firm">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">

@@ -1,7 +1,7 @@
 import 'server-only';
 import path from 'node:path';
 import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } from '@react-pdf/renderer';
-import type { InvoiceView } from './invoice-data';
+import type { InvoiceView, ReceiptView } from './invoice-data';
 import { amountInWords, formatINR } from '@/lib/domain/money';
 import { formatDate, periodLabel } from '@/lib/domain/dates';
 import { invoiceTitle } from '@/lib/domain/billing';
@@ -145,4 +145,54 @@ function InvoiceDoc({ v }: { v: InvoiceView }) {
 
 export async function renderInvoicePdf(v: InvoiceView): Promise<Buffer> {
   return renderToBuffer(<InvoiceDoc v={v} />);
+}
+
+const METHOD: Record<string, string> = { bank: 'Bank transfer', cash: 'Cash', cheque: 'Cheque', tds: 'TDS credit', adjustment: 'Adjustment', opening_advance: 'Opening advance' };
+
+function ReceiptDoc({ v }: { v: ReceiptView }) {
+  const { receipt: r, client: c, firm: f } = v;
+  return (
+    <Document title={v.number} author={f.firm_name}>
+      <Page size="A5" orientation="landscape" style={st.page}>
+        <Text style={st.title}>Payment Receipt</Text>
+        <View style={[st.row, { border: b }]}>
+          <View style={{ width: '60%', padding: 4, borderRight: b }}>
+            <Text style={st.firm}>{f.firm_name}</Text>
+            <Text>{f.address}</Text>
+            {f.phone ? <Text>Phone no.: {f.phone}</Text> : null}
+            {f.gstin ? <Text>GSTIN: {f.gstin}</Text> : null}
+          </View>
+          <View style={{ width: '40%', padding: 4 }}>
+            <Text>Receipt No.</Text><Text style={st.bold}>{v.number}</Text>
+            <Text style={{ marginTop: 4 }}>Date</Text><Text style={st.bold}>{formatDate(r.receipt_date)}</Text>
+          </View>
+        </View>
+        <View style={[st.box, { borderTop: 0 }]}>
+          <Text>Received with thanks from <Text style={st.bold}>{c.name}</Text> the sum of</Text>
+          <Text style={st.bold}>{amountInWords(Number(r.amount))}</Text>
+          <View style={[st.line, { marginTop: 4 }]}><Text>Amount</Text><Rs n={Number(r.amount)} bold /></View>
+          <View style={st.line}><Text>Mode</Text><Text>{METHOD[r.method] ?? r.method}{r.reference ? ` · ${r.reference}` : ''}</Text></View>
+        </View>
+        <View style={[st.box, { borderTop: 0 }]}>
+          <Text style={st.bold}>Applied to</Text>
+          {v.applied.length ? v.applied.map((a, k) => (
+            <View key={k} style={st.line}><Text>{a.is_opening ? 'Opening balance' : `Invoice ${a.invoice_no ?? ''}`}</Text><Rs n={a.amount} /></View>
+          )) : <Text>Not yet applied to an invoice</Text>}
+          {v.unallocated > 0 ? <View style={st.line}><Text>Held as advance</Text><Rs n={v.unallocated} /></View> : null}
+        </View>
+        <View style={{ marginTop: 10, alignItems: 'flex-end' }}>
+          <Text>For : {f.firm_name}</Text>
+          <View style={{ height: 40, justifyContent: 'center' }}>
+            {/* eslint-disable-next-line jsx-a11y/alt-text */}
+            {v.signature ? <Image src={Buffer.from(v.signature)} style={{ maxHeight: 36, maxWidth: 140 }} /> : null}
+          </View>
+          <Text style={st.bold}>{f.signatory_label}</Text>
+        </View>
+      </Page>
+    </Document>
+  );
+}
+
+export async function renderReceiptPdf(v: ReceiptView): Promise<Buffer> {
+  return renderToBuffer(<ReceiptDoc v={v} />);
 }

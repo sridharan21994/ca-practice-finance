@@ -132,6 +132,7 @@ export async function reviewTxn(txnId: number, _: ActionResult | null, fd: FormD
     const [type, rawId] = target.split(':');
     const targetId = Number(rawId);
     const employeeId = optId(fd, 'employee_id');
+    const vendorId = optId(fd, 'vendor_id');
     const kind = str(fd, 'identity_kind') as IdentityKind | '';
     let ruleId: number | null = null;
     if (kind) {
@@ -149,6 +150,7 @@ export async function reviewTxn(txnId: number, _: ActionResult | null, fd: FormD
         const ins = must(await s.db.from('payer_identities').insert({
           kind, value, direction, created_by: s.userId,
           client_id: type === 'c' ? targetId : null, category_id: type === 'k' ? targetId : null, employee_id: type === 'k' ? employeeId : null,
+          vendor_id: type === 'k' ? vendorId : null,
         }).select('id').single());
         ruleId = ins.id;
       }
@@ -157,7 +159,7 @@ export async function reviewTxn(txnId: number, _: ActionResult | null, fd: FormD
       must(await s.db.rpc('record_bank_receipt', { p_txn: txnId, p_client: targetId, p_source: 'manual', p_rule: ruleId }));
     } else {
       must(await s.db.rpc('classify_bank_transaction', {
-        p_txn: txnId, p_category: targetId, p_source: 'manual', p_employee: employeeId, p_vendor: null, p_rule: ruleId, p_note: optStr(fd, 'note'),
+        p_txn: txnId, p_category: targetId, p_source: 'manual', p_employee: employeeId, p_vendor: vendorId, p_rule: ruleId, p_note: optStr(fd, 'note'),
       }));
     }
     const am = ruleId ? await autoMatch(s) : null;
@@ -176,4 +178,15 @@ export async function undoTxn(txnId: number, _?: ActionResult | null, __?: FormD
 export async function rerunMappings(_: ActionResult | null, __: FormData): Promise<ActionResult> {
   const s = await requireSession();
   return run(['/bank', '/due', '/'], async () => summary(await autoMatch(s)) || 'No saved mapping applies to the open transactions.');
+}
+
+// ---------------------------------------------------------------- undo an import
+
+export async function deleteImport(importId: number, _: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const s = await requireAdmin();
+  return run(['/bank/import', '/bank', '/due', '/'], async () => {
+    const path = must(await s.db.rpc('delete_statement_import', { p_import: importId, p_force: bool(fd, 'force') })) as unknown as string | null;
+    if (path) await s.db.storage.from('statements').remove([path]);
+    return 'Import removed, with all its rows';
+  });
 }

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { requireSession } from '@/lib/supabase/server';
-import { Badge, Card, FilterBar, Money, PageHeader, Table, input, td, tdNum } from '@/components/ui';
+import { Badge, Card, FilterBar, LinkButton, Money, PageHeader, Table, input, td, tdNum } from '@/components/ui';
 import type { Invoice, InvoiceBalance } from '@/lib/types';
 import { formatDate, fyOf, todayIST } from '@/lib/domain/dates';
 import { round2 } from '@/lib/domain/money';
@@ -26,7 +26,8 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Invoice register" subtitle={<>{rows.length} invoices · issued value <Money value={total} /></>} />
+      <PageHeader title="Invoice register" subtitle={<>{rows.length} invoices · issued value <Money value={total} /></>}
+        actions={fy !== 'all' && <LinkButton href={`/api/export/invoices?fy=${fy}`}>GST register / GSTR-1 (Excel)</LinkButton>} />
       <FilterBar>
         <select name="fy" defaultValue={fy} className={input}>
           {fys.map((f) => <option key={f} value={f}>FY {f}</option>)}<option value="all">All years</option>

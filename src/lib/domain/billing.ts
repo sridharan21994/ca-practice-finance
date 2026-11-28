@@ -67,6 +67,16 @@ export interface InvoiceLike {
   status: 'draft' | 'issued' | 'cancelled';
 }
 
+export interface FeeChange { engagement_id: number; effective_month: string; fee: number }
+
+/** Fee in force for a billing period: the latest change effective on or before it, else the base fee. */
+export function feeFor(e: Pick<EngagementLike, 'id' | 'fee_per_cycle'>, periodStart: string, changes: FeeChange[] = []): number {
+  const applicable = changes
+    .filter((c) => c.engagement_id === e.id && toMonth(c.effective_month) <= periodStart)
+    .sort((a, b) => a.effective_month.localeCompare(b.effective_month));
+  return round2(applicable.length ? applicable.at(-1)!.fee : e.fee_per_cycle);
+}
+
 export type BillingStatus = 'new' | 'draft_exists' | 'issued' | 'overlap' | 'not_due';
 
 export interface BillingRow {
@@ -84,16 +94,16 @@ export interface BillingRow {
  * Works out, for a chosen month, which engagements fall due and whether an invoice
  * already covers that period. Nothing is written; the screen shows this as a preview.
  */
-export function billingRows(engagements: EngagementLike[], invoices: InvoiceLike[], month: string): BillingRow[] {
+export function billingRows(engagements: EngagementLike[], invoices: InvoiceLike[], month: string, feeChanges: FeeChange[] = []): BillingRow[] {
   const live = invoices.filter((i) => i.status !== 'cancelled' && i.engagement_id != null && i.period_start);
   return engagements
-    .filter((e) => e.active && e.fee_per_cycle > 0)
+    .filter((e) => e.active && (e.fee_per_cycle > 0 || feeChanges.some((c) => c.engagement_id === e.id && c.fee > 0)))
     .map((e): BillingRow => {
       const months = e.frequency === 'one_time' ? 1 : cycleMonths(e.frequency);
       const start = toMonth(e.start_month);
       const periodStart = e.frequency === 'one_time' ? start : periodContaining(e.frequency, month);
       const base: BillingRow = {
-        engagement: e, periodStart, months, amount: round2(e.fee_per_cycle),
+        engagement: e, periodStart, months, amount: feeFor(e, periodStart, feeChanges),
         label: e.frequency === 'one_time' ? e.service : `${e.service} for ${periodLabel(periodStart, months)}`,
         status: 'new',
       };
@@ -113,6 +123,7 @@ export function billingRows(engagements: EngagementLike[], invoices: InvoiceLike
       if (clash) return { ...base, status: 'overlap', existingInvoiceId: clash.id, reason: 'Another invoice covers part of this period' };
       return base;
     })
+    .filter((r) => r.amount > 0 || r.status !== 'new')
     .sort((a, b) => a.engagement.client_id - b.engagement.client_id || a.engagement.id - b.engagement.id);
 }
 

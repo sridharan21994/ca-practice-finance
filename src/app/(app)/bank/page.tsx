@@ -24,6 +24,7 @@ export default async function ReconcilePage({ searchParams }: {
   if (dir === 'credit') q = q.gt('amount', 0); else if (dir === 'debit') q = q.lt('amount', 0);
   if (sp.account) q = q.eq('bank_account_id', Number(sp.account));
   if (sp.month && /^\d{4}-\d{2}$/.test(sp.month)) q = q.gte('txn_date', `${sp.month}-01`).lte('txn_date', lastDayOfMonth(sp.month));
+  const { data: vendors } = await s.db.from('vendors').select('id, name').order('name');
   const [{ data: txns, count }, { data: accounts }, { data: clients }, { data: open }, { data: cats }, { data: emps }, counts] = await Promise.all([
     q.range(page * PAGE, page * PAGE + PAGE - 1),
     s.db.from('bank_accounts').select('id, label'),
@@ -113,6 +114,12 @@ export default async function ReconcilePage({ searchParams }: {
                     <select name="employee_id" className={input} defaultValue="">
                       <option value="">Employee (for salary)…</option>
                       {((emps ?? []) as Pick<Employee, 'id' | 'name'>[]).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                    </select>
+                  )}
+                  {!credit && !!vendors?.length && (
+                    <select name="vendor_id" className={input} defaultValue="">
+                      <option value="">Vendor…</option>
+                      {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
                     </select>
                   )}
                   <select name="identity_kind" defaultValue={defKind} className={input} title="Remember this payer for next time">

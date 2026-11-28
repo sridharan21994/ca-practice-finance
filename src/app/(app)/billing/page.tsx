@@ -3,7 +3,7 @@ import { Card, Field, FilterBar, Money, Notice, PageHeader, Table, input, td, td
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { BillingPreview, type PreviewRow } from './BillingPreview';
 import { draftBulk, updateDraft } from './actions';
-import { billingRows, FREQUENCY_LABEL, GST_MODE_LABEL, type GstMode } from '@/lib/domain/billing';
+import { billingRows, FREQUENCY_LABEL, GST_MODE_LABEL, type FeeChange, type GstMode } from '@/lib/domain/billing';
 import { formatDate, monthLabel, todayIST } from '@/lib/domain/dates';
 import type { Engagement, FirmSettings, Invoice } from '@/lib/types';
 
@@ -16,15 +16,16 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const gstMode = (['none', 'exclusive', 'inclusive'].includes(sp.gst ?? '') ? sp.gst : f.gst_registered ? 'exclusive' : 'none') as GstMode;
   const invoiceDate = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? '') ? sp.date! : todayIST();
 
-  const [{ data: engs }, { data: invs }, { data: clients }, { data: drafts }] = await Promise.all([
+  const [{ data: engs }, { data: invs }, { data: clients }, { data: drafts }, { data: changes }] = await Promise.all([
     s.db.from('engagements').select('*').eq('active', true),
     s.db.from('invoices').select('id, engagement_id, period_start, period_months, status').neq('status', 'cancelled').not('engagement_id', 'is', null),
     s.db.from('clients').select('id, code, name, state_code, status'),
     s.db.from('invoices').select('*').eq('status', 'draft').order('invoice_date').order('id'),
+    s.db.from('engagement_fee_changes').select('engagement_id, effective_month, fee'),
   ]);
   const cById = new Map((clients ?? []).map((c) => [c.id as number, c]));
   const activeEngs = ((engs ?? []) as Engagement[]).filter((e) => cById.get(e.client_id)?.status === 'active');
-  const rows: PreviewRow[] = billingRows(activeEngs, (invs ?? []) as Invoice[], month)
+  const rows: PreviewRow[] = billingRows(activeEngs, (invs ?? []) as Invoice[], month, (changes ?? []) as FeeChange[])
     .filter((r) => r.status !== 'not_due')
     .map((r) => {
       const c = cById.get(r.engagement.client_id)!;

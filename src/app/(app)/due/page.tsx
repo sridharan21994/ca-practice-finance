@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { requireSession } from '@/lib/supabase/server';
-import { Badge, Card, FilterBar, Money, Notice, PageHeader, Stat, Table, input, td, tdNum } from '@/components/ui';
+import { Badge, Card, FilterBar, LinkButton, Money, Notice, PageHeader, Stat, Table, input, td, tdNum } from '@/components/ui';
 import { RecordReceiptForm } from './RecordReceiptForm';
+import { BulkReminders, type Reminder } from './BulkReminders';
+import { formatINR } from '@/lib/domain/money';
 import type { InvoiceBalance } from '@/lib/types';
 import { formatDate, todayIST } from '@/lib/domain/dates';
 import { round2 } from '@/lib/domain/money';
@@ -10,8 +12,8 @@ function ageDays(date: string) {
   return Math.floor((Date.parse(todayIST()) - Date.parse(date)) / 86400_000);
 }
 
-export default async function DuePage({ searchParams }: { searchParams: Promise<{ q?: string; age?: string; show?: string }> }) {
-  const { q = '', age = 'all', show = 'open' } = await searchParams;
+export default async function DuePage({ searchParams }: { searchParams: Promise<{ q?: string; age?: string; show?: string; min?: string; days?: string }> }) {
+  const { q = '', age = 'all', show = 'open', min = '1', days = '30' } = await searchParams;
   const s = await requireSession();
   let query = s.db.from('invoice_balances').select('*').eq('status', 'issued').order('invoice_date');
   if (show === 'open') query = query.gt('balance', 0);
@@ -32,9 +34,26 @@ export default async function DuePage({ searchParams }: { searchParams: Promise<
   const ageing = [0, 0, 0];
   list.forEach((r) => { const d = ageDays(r.invoice_date); ageing[d <= 90 ? 0 : d <= 180 ? 1 : 2] += Number(r.balance); });
 
+  // Reminder list: one line per client, overdue beyond `days` and owing at least `min`.
+  const minAmt = Number(min) || 0;
+  const minDays = Number(days) || 0;
+  const perClient = new Map<number, { total: number; oldest: string }>();
+  ((rows ?? []) as InvoiceBalance[]).filter((r) => r.balance > 0 && ageDays(r.invoice_date) >= minDays).forEach((r) => {
+    const p = perClient.get(r.client_id) ?? { total: 0, oldest: r.invoice_date };
+    perClient.set(r.client_id, { total: round2(p.total + Number(r.balance)), oldest: r.invoice_date < p.oldest ? r.invoice_date : p.oldest });
+  });
+  const reminders: Reminder[] = [...perClient.entries()].filter(([, v]) => v.total >= minAmt).map(([id, v]) => {
+    const c = byId.get(id);
+    return {
+      clientId: id, name: c?.name ?? '', phone: (c?.phone as string | null) ?? null, amount: formatINR(v.total),
+      message: `Dear ${c?.name}, a gentle reminder that ${formatINR(v.total)} is due towards our professional fees (oldest invoice dated ${formatDate(v.oldest)}). Please ignore if already paid. Thank you.`,
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+
   return (
     <>
-      <PageHeader title="Due invoices" subtitle="Outstanding = invoice total − bank receipts − cash receipts − confirmed TDS. Record cash and TDS here." />
+      <PageHeader title="Due invoices" subtitle="Outstanding = invoice total − bank receipts − cash receipts − confirmed TDS. Record cash and TDS here."
+        actions={<><LinkButton href="/api/export/dues">Dues (Excel)</LinkButton><LinkButton href="/api/export/receipts">Receipts this FY (Excel)</LinkButton></>} />
       {!!unreviewed && (
         <Notice tone="amber">
           {unreviewed} bank credits are not reconciled yet. <Link className="underline" href="/bank">Reconcile them first</Link> so you don’t chase clients who have already paid.
@@ -55,6 +74,15 @@ export default async function DuePage({ searchParams }: { searchParams: Promise<
           <option value="open">Outstanding only</option><option value="all">Include settled</option>
         </select>
       </FilterBar>
+      <Card title={`Reminders — ${reminders.length} clients`}>
+        <form className="mb-3 flex flex-wrap items-end gap-2 text-sm">
+          <input type="hidden" name="q" value={q} /><input type="hidden" name="age" value={age} /><input type="hidden" name="show" value={show} />
+          <label>Overdue at least <input name="days" defaultValue={days} className={`${input} w-16`} /> days</label>
+          <label>and owing at least ₹<input name="min" defaultValue={min} className={`${input} w-24`} /></label>
+          <button className="rounded-md border border-slate-300 bg-white px-3 py-1.5">Update list</button>
+        </form>
+        {reminders.length ? <BulkReminders items={reminders} /> : <p className="text-sm text-slate-500">No one matches.</p>}
+      </Card>
       <Card>
         <Table head={['Invoice', 'Client', 'Date', 'Total', 'Bank', 'Cash', 'TDS', 'Adjusted', 'Outstanding', '']} empty="Nothing outstanding">
           {list.map((r) => {

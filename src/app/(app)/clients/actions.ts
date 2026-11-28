@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { requireAdmin, requireSession, must } from '@/lib/supabase/server';
 import { run, str, optStr, num, bool, optNum, type ActionResult } from '@/lib/actions';
 import type { Frequency } from '@/lib/domain/billing';
+import { recordFeeChange } from '@/lib/server/fees';
 
 const FREQS: Frequency[] = ['monthly', 'quarterly', 'yearly', 'one_time'];
 
@@ -53,7 +54,8 @@ export async function createClient(_: ActionResult | null, fd: FormData): Promis
 export async function updateClient(id: number, _: ActionResult | null, fd: FormData): Promise<ActionResult> {
   const s = await requireSession();
   return run([`/clients/${id}`, '/clients'], async () => {
-    const fields = { ...clientFields(fd), status: str(fd, 'status') === 'inactive' ? 'inactive' : 'active' };
+    const fields: Record<string, unknown> = { ...clientFields(fd), status: str(fd, 'status') === 'inactive' ? 'inactive' : 'active' };
+    if (s.role === 'admin') fields.assigned_to = optStr(fd, 'assigned_to');
     must(await s.db.from('clients').update(fields).eq('id', id));
     return 'Client saved';
   });
@@ -63,6 +65,14 @@ export async function saveEngagement(clientId: number, engagementId: number | nu
   const s = await requireAdmin();
   return run([`/clients/${clientId}`, '/billing'], async () => {
     const f = { ...engagementFields(fd), active: engagementId ? bool(fd, 'active') : true };
+    const from = str(fd, 'fee_from');
+    if (engagementId && from) {
+      if (!/^\d{4}-\d{2}$/.test(from)) throw new Error('Choose the month the new fee starts');
+      const { fee_per_cycle, ...rest } = f;
+      must(await s.db.from('engagements').update(rest).eq('id', engagementId));
+      await recordFeeChange(s, engagementId, fee_per_cycle, from);
+      return `New fee recorded from ${from}; earlier periods keep the old fee`;
+    }
     if (engagementId) must(await s.db.from('engagements').update(f).eq('id', engagementId));
     else must(await s.db.from('engagements').insert({ client_id: clientId, ...f }));
     return engagementId ? 'Service updated' : 'Service added';

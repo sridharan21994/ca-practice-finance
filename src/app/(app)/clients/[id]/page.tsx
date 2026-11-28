@@ -6,6 +6,7 @@ import { ActionForm, Submit } from '@/components/ActionForm';
 import { ClientFields, EngagementFields } from '../ClientFields';
 import { saveEngagement, saveOpening, unlockOpening, updateClient } from '../actions';
 import { RecordReceiptForm } from '../../due/RecordReceiptForm';
+import { OneOffInvoiceForm } from '@/components/OneOffInvoiceForm';
 import type { Client, ClientBalance, Engagement, Invoice, InvoiceBalance, Receipt } from '@/lib/types';
 import { FREQUENCY_LABEL } from '@/lib/domain/billing';
 import { formatDate, periodLabel, todayIST } from '@/lib/domain/dates';
@@ -27,6 +28,11 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
     s.db.from('receipts').select('*').eq('client_id', id).order('receipt_date').order('id'),
     s.db.from('payer_identities').select('id, kind, value, match_count').eq('client_id', id),
   ]);
+  const engIds = ((engs ?? []) as Engagement[]).map((e) => e.id);
+  const [{ data: feeChanges }, { data: staff }] = await Promise.all([
+    s.db.from('engagement_fee_changes').select('*').in('engagement_id', engIds.length ? engIds : [-1]).order('effective_month'),
+    s.db.from('profiles').select('id, full_name, role').in('role', ['admin', 'staff']).order('full_name'),
+  ]);
   if (!client) notFound();
   const c = client as Client;
   const b = bal as ClientBalance;
@@ -34,7 +40,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
   const admin = s.role === 'admin';
 
   // Ledger: issued invoices are debits, receipts are credits; cancelled invoices are shown but not counted.
-  type Line = { date: string; kind: string; ref: string; debit: number; credit: number; note?: string; href?: string };
+  type Line = { date: string; kind: string; ref: string; debit: number; credit: number; note?: string; href?: string; pdf?: string };
   const lines: Line[] = [
     ...((invs ?? []) as Invoice[]).map((i) => ({
       date: i.invoice_date, kind: i.is_opening ? 'Opening balance' : i.status === 'cancelled' ? 'Invoice (cancelled)' : 'Invoice',
@@ -44,6 +50,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
     })),
     ...((recs ?? []) as Receipt[]).map((r) => ({
       date: r.receipt_date, kind: METHOD[r.method], ref: r.reference ?? '', debit: 0, credit: r.amount, note: r.note ?? '',
+      pdf: r.method === 'opening_advance' ? undefined : `/api/receipts/${r.id}/pdf`,
     })),
   ].sort((a, z) => a.date.localeCompare(z.date) || (a.debit ? -1 : 1));
   let running = 0;
@@ -78,8 +85,14 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                     <summary className="cursor-pointer text-brand">Edit</summary>
                     <ActionForm action={saveEngagement.bind(null, id, e.id)} className="mt-2 w-[44rem] rounded border border-slate-200 bg-slate-50 p-3">
                       <EngagementFields e={e} />
-                      <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" name="active" defaultChecked={e.active} /> Active</label>
-                      <p className="mt-1 text-xs text-slate-500">Fee changes apply to invoices created from now on; issued invoices keep their amounts.</p>
+                      <div className="mt-2 flex flex-wrap items-end gap-3">
+                        <Field label="New fee applies from (optional)"><input type="month" name="fee_from" className={input} /></Field>
+                        <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" name="active" defaultChecked={e.active} /> Active</label>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">To raise or lower the fee from a given month, change the fee and pick that month: earlier periods keep the old fee. Leave the month blank only to correct a mistake. Issued invoices never change.</p>
+                      {(feeChanges ?? []).some((c) => c.engagement_id === e.id) && (
+                        <p className="mt-2 text-xs text-slate-600">Fee history: {(feeChanges ?? []).filter((c) => c.engagement_id === e.id).map((c) => `${String(c.effective_month).slice(0, 7)} ₹${Number(c.fee).toLocaleString('en-IN')}`).join(' → ')}</p>
+                      )}
                       <div className="mt-2"><Submit>Save service</Submit></div>
                     </ActionForm>
                   </details>
@@ -99,6 +112,12 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
         )}
       </Card>
 
+      {admin && (
+        <Card title="Raise a one-off invoice">
+          <OneOffInvoiceForm clientId={id} defaultMode="none" />
+        </Card>
+      )}
+
       <Card title="Ledger">
         <Table head={['Date', 'Entry', 'Reference', 'Details', 'Debit', 'Credit', 'Balance', 'Open']} empty="No invoices or receipts yet">
           {lines.map((l, i) => {
@@ -106,7 +125,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
             return (
               <tr key={i}>
                 <td className={td}>{formatDate(l.date)}</td>
-                <td className={td}>{l.kind}</td>
+                <td className={td}>{l.kind}{l.pdf && <a href={l.pdf} className="ml-2 text-xs text-brand hover:underline">receipt PDF</a>}</td>
                 <td className={td}>{l.href ? <Link href={l.href} className="text-brand hover:underline">{l.ref}</Link> : l.ref}</td>
                 <td className={`${td} max-w-xs truncate text-slate-600`} title={l.note}>{l.note}</td>
                 <td className={tdNum}>{l.debit ? <Money value={l.debit} /> : ''}</td>
@@ -156,8 +175,14 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
       <Card title="Client details">
         <ActionForm action={updateClient.bind(null, id)}>
           <ClientFields c={c} />
-          <div className="mt-3 flex items-center gap-3">
+          <div className="mt-3 flex flex-wrap items-center gap-3">
             <select name="status" defaultValue={c.status} className={input}><option value="active">Active</option><option value="inactive">Inactive</option></select>
+            {admin ? (
+              <select name="assigned_to" defaultValue={c.assigned_to ?? ''} className={input} aria-label="Handled by">
+                <option value="">Handled by: anyone</option>
+                {(staff ?? []).map((u) => <option key={u.id} value={u.id}>Handled by: {u.full_name}</option>)}
+              </select>
+            ) : <input type="hidden" name="assigned_to" value={c.assigned_to ?? ''} />}
             <Submit>Save details</Submit>
           </div>
         </ActionForm>
